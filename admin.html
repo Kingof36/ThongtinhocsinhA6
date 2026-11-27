@@ -1,0 +1,129 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Quản trị – Danh sách học sinh</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main class="wrap" id="login">
+  <h1>Quản trị</h1>
+  <p class="sub">Nhập mật khẩu admin để xem danh sách.</p>
+  <div class="card">
+    <label for="pw">Mật khẩu</label>
+    <input type="password" id="pw" autocomplete="current-password">
+    <div class="error" id="login-err"></div>
+    <div class="row"><button type="button" class="grow" id="login-btn">Đăng nhập</button></div>
+  </div>
+</main>
+
+<main class="wrap wide" id="panel" hidden>
+  <h1>Danh sách học sinh</h1>
+  <p class="sub"><span class="count" id="count"></span></p>
+  <div class="tools">
+    <input type="search" id="q" placeholder="Tìm theo tên, CCCD hoặc địa chỉ">
+    <button type="button" class="ghost" id="reload">Tải lại</button>
+    <button type="button" class="ghost" id="csv">Tải CSV</button>
+    <button type="button" class="ghost" id="logout">Đăng xuất</button>
+  </div>
+  <div class="tablebox">
+    <table>
+      <thead>
+        <tr>
+          <th rowspan="1">Học sinh</th>
+          <th colspan="2">Phụ huynh học sinh</th>
+          <th>Địa chỉ</th>
+          <th>Thao tác</th>
+        </tr>
+      </thead>
+      <tbody id="body"></tbody>
+    </table>
+    <div class="empty" id="empty" hidden></div>
+  </div>
+</main>
+
+<script src="config.js"></script>
+<script>
+const $ = s => document.querySelector(s);
+let pw = sessionStorage.getItem('adm') || '';
+let rows = [];
+
+const esc = s => String(s ?? '').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+
+async function api(payload){
+  const res = await fetch(API_URL,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},
+    body:JSON.stringify({password:pw,...payload})});
+  const out = await res.json();
+  if(!out.ok) throw new Error(out.error||'Lỗi không xác định');
+  return out;
+}
+
+async function load(){
+  $('#count').textContent = 'Đang tải…';
+  const out = await api({action:'list'});
+  rows = out.rows;
+  render();
+}
+
+function render(){
+  const q = $('#q').value.trim().toLowerCase();
+  const list = rows.filter(r => !q || [r.name,r.dad,r.mom,r.addr].some(v=>String(v).toLowerCase().includes(q)));
+  $('#count').textContent = `${list.length} / ${rows.length} học sinh`;
+  $('#body').innerHTML = list.map(r => `
+    <tr>
+      <td class="name" rowspan="2">${esc(r.name)}</td>
+      <td class="role">Bố</td>
+      <td>${esc(r.dad)}</td>
+      <td rowspan="2">${esc(r.addr)}</td>
+      <td rowspan="2"><button type="button" class="danger" data-del="${esc(r.id)}">Xóa</button></td>
+    </tr>
+    <tr>
+      <td class="role">Mẹ</td>
+      <td>${esc(r.mom)}</td>
+    </tr>`).join('');
+  const em = $('#empty');
+  em.hidden = list.length > 0;
+  em.textContent = rows.length ? 'Không có kết quả khớp.' : 'Chưa có học sinh nào gửi thông tin.';
+}
+
+async function enter(){
+  try{
+    await load();
+    sessionStorage.setItem('adm',pw);
+    $('#login').hidden = true; $('#panel').hidden = false;
+  }catch(e){
+    sessionStorage.removeItem('adm');
+    $('#login').hidden = false; $('#panel').hidden = true;
+    $('#login-err').textContent = e.message;
+  }
+}
+
+$('#login-btn').onclick = () => { pw = $('#pw').value; $('#login-err').textContent=''; enter(); };
+$('#pw').addEventListener('keydown',e=>{ if(e.key==='Enter') $('#login-btn').click(); });
+$('#logout').onclick = () => { sessionStorage.removeItem('adm'); pw=''; location.reload(); };
+$('#reload').onclick = () => load().catch(e=>alert(e.message));
+$('#q').addEventListener('input',render);
+
+$('#body').addEventListener('click', async e => {
+  const id = e.target.dataset.del; if(!id) return;
+  const r = rows.find(x=>x.id===id);
+  if(!confirm(`Xóa học sinh "${r ? r.name : ''}"?`)) return;
+  try{ await api({action:'delete',id}); await load(); }catch(err){ alert(err.message); }
+});
+
+$('#csv').onclick = () => {
+  const q = v => '"' + String(v).replace(/"/g,'""') + '"';
+  const lines = [['Học sinh','CCCD bố','CCCD mẹ','Địa chỉ','Thời gian'].map(q).join(',')]
+    .concat(rows.map(r=>[r.name,"'"+r.dad,"'"+r.mom,r.addr,r.time].map(q).join(',')));
+  const blob = new Blob(['\ufeff'+lines.join('\r\n')],{type:'text/csv;charset=utf-8'});
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob);
+  a.download = 'danh-sach-hoc-sinh.csv'; a.click(); URL.revokeObjectURL(a.href);
+};
+
+if (pw) enter();
+</script>
+</body>
+</html>
